@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VarejoFlow PDV — Mini-ERP, Frente de Caixa &amp; Sync Offline</title>
+  <meta name="description" content="Sistema de automação comercial com PDV frente de caixa, retaguarda de estoque, Painel Gestor em tempo real e fila de sincronização offline/online (Bridge)." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div class="layout">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">VF</div>
+        <div>
+          <h1>VarejoFlow</h1>
+          <span class="brand-tag">PDV &amp; Mini-ERP</span>
+        </div>
+      </div>
+
+      <nav class="nav" aria-label="Módulos do sistema">
+        <button class="nav-item active" data-tab="pdv">
+          <span class="nav-icon">🛒</span>
+          <span>Frente de Caixa (PDV)</span>
+        </button>
+        <button class="nav-item" data-tab="estoque">
+          <span class="nav-icon">📦</span>
+          <span>Estoque &amp; Produtos</span>
+          <span class="nav-badge badge-danger hidden" id="nav-low-stock">0</span>
+        </button>
+        <button class="nav-item" data-tab="gestor">
+          <span class="nav-icon">📊</span>
+          <span>Painel Gestor</span>
+        </button>
+        <button class="nav-item" data-tab="bridge">
+          <span class="nav-icon">📡</span>
+          <span>Bridge (Sync Offline)</span>
+          <span class="nav-badge badge-amber hidden" id="nav-pending-sync">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="connection-card" id="connection-card">
+          <div class="conn-header">
+            <span class="status-dot online" id="conn-dot"></span>
+            <strong id="conn-label">Servidor Online</strong>
+          </div>
+          <p class="conn-desc" id="conn-desc">Vendas sincronizam imediatamente com a retaguarda.</p>
+          <button id="btn-toggle-offline" class="btn btn-sm btn-outline-amber">
+            Simular Queda de Internet
+          </button>
+        </div>
+
+        <div class="shortcuts-box">
+          <div class="shortcut-row"><kbd>F2</kbd> Buscar produto</div>
+          <div class="shortcut-row"><kbd>F9</kbd> Finalizar venda</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <header class="topbar">
+        <div>
+          <h2 id="page-title">Frente de Caixa (PDV)</h2>
+          <p id="page-subtitle" class="subtitle">Operação rápida touch &amp; teclado com baixa automática de estoque</p>
+        </div>
+        <div class="topbar-right">
+          <button id="btn-sync-now" class="btn btn-amber hidden">
+            ↻ Sincronizar Fila (<span id="sync-btn-count">0</span>)
+          </button>
+          <button id="btn-export-sales" class="btn btn-ghost">Exportar Vendas (CSV)</button>
+          <button id="btn-reset-data" class="btn btn-ghost" title="Restaurar catálogo e vendas de demonstração">Reset Demo</button>
+        </div>
+      </header>
+
+      <!-- TAB 1: PDV -->
+      <section id="tab-pdv" class="tab-panel active">
+        <div class="pdv-grid">
+          <!-- Left: Catalog -->
+          <div class="pdv-catalog card">
+            <div class="catalog-toolbar">
+              <input
+                type="search"
+                id="pdv-search"
+                class="input"
+                placeholder="Buscar por nome ou código SKU (ex: 789001)... [F2]"
+                autocomplete="off"
+              />
+              <select id="pdv-category-filter" class="input select-sm">
+                <option value="all">Todas categorias</option>
+              </select>
+            </div>
+
+            <div id="pdv-products-grid" class="products-grid"></div>
+          </div>
+
+          <!-- Right: Cart & Checkout -->
+          <div class="pdv-cart card">
+            <div class="cart-header">
+              <div>
+                <h3>Cupom Atual</h3>
+                <span class="mono-id" id="cart-items-count">0 itens</span>
+              </div>
+              <button id="btn-clear-cart" class="link-danger">Limpar</button>
+            </div>
+
+            <div id="cart-list" class="cart-list"></div>
+
+            <div class="cart-summary">
+              <div class="summary-row">
+                <span>Subtotal</span>
+                <strong id="cart-subtotal">R$ 0,00</strong>
+              </div>
+              <div class="summary-row">
+                <label for="cart-discount">Desconto (%)</label>
+                <input type="number" id="cart-discount" class="input input-xs" min="0" max="50" step="1" value="0" />
+              </div>
+              <div class="summary-row total-row">
+                <span>Total a Pagar</span>
+                <strong id="cart-total">R$ 0,00</strong>
+              </div>
+
+              <div class="payment-section">
+                <span class="field-label">Forma de Pagamento</span>
+                <div class="payment-grid" id="payment-methods">
+                  <button type="button" class="pay-btn active" data-method="Pix">Pix</button>
+                  <button type="button" class="pay-btn" data-method="Crédito">Crédito</button>
+                  <button type="button" class="pay-btn" data-method="Débito">Débito</button>
+                  <button type="button" class="pay-btn" data-method="Dinheiro">Dinheiro</button>
+                </div>
+
+                <div id="cash-box" class="cash-box hidden">
+                  <div class="summary-row">
+                    <label for="cash-received">Valor Recebido (R$)</label>
+                    <input type="number" id="cash-received" class="input input-xs" step="0.50" min="0" placeholder="0,00" />
+                  </div>
+                  <div class="summary-row">
+                    <span>Troco</span>
+                    <strong id="cash-change" class="text-emerald">R$ 0,00</strong>
+                  </div>
+                </div>
+              </div>
+
+              <button id="btn-checkout" class="btn btn-primary btn-lg" disabled>
+                Finalizar Venda [F9]
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: ESTOQUE & PRODUTOS -->
+      <section id="tab-estoque" class="tab-panel">
+        <div class="card">
+          <div class="section-bar">
+            <input type="search" id="stock-search" class="input" placeholder="Filtrar produto por nome, SKU ou categoria..." />
+            <button id="btn-new-product" class="btn btn-primary">+ Novo Produto</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>SKU</th>
+                  <th>Produto</th>
+                  <th>Categoria</th>
+                  <th class="num">Custo</th>
+                  <th class="num">Venda</th>
+                  <th class="num">Margem</th>
+                  <th class="num">Estoque</th>
+                  <th class="num">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="stock-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: PAINEL GESTOR -->
+      <section id="tab-gestor" class="tab-panel">
+        <div class="kpi-grid">
+          <article class="card kpi-card">
+            <span class="kpi-label">Faturamento Total</span>
+            <div class="kpi-value" id="kpi-revenue">R$ 0,00</div>
+            <span class="kpi-meta" id="kpi-sales-count">0 vendas registradas</span>
+          </article>
+          <article class="card kpi-card">
+            <span class="kpi-label">Lucro Bruto Estimado</span>
+            <div class="kpi-value text-emerald" id="kpi-profit">R$ 0,00</div>
+            <span class="kpi-meta" id="kpi-margin">Margem média: 0%</span>
+          </article>
+          <article class="card kpi-card">
+            <span class="kpi-label">Ticket Médio</span>
+            <div class="kpi-value" id="kpi-ticket">R$ 0,00</div>
+            <span class="kpi-meta">Valor médio por cupom</span>
+          </article>
+          <article class="card kpi-card">
+            <span class="kpi-label">Alertas de Estoque</span>
+            <div class="kpi-value text-amber" id="kpi-low-stock">0</div>
+            <span class="kpi-meta">Produtos abaixo do mínimo</span>
+          </article>
+        </div>
+
+        <div class="charts-grid">
+          <article class="card">
+            <h3 class="card-title">Vendas por Forma de Pagamento</h3>
+            <div id="chart-payments" class="chart-box"></div>
+          </article>
+          <article class="card">
+            <h3 class="card-title">Top 5 Produtos Mais Vendidos</h3>
+            <div id="chart-top-products" class="chart-box"></div>
+          </article>
+        </div>
+
+        <article class="card">
+          <h3 class="card-title">Histórico de Vendas Recentes</h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Cupom</th>
+                  <th>Data / Hora</th>
+                  <th>Itens</th>
+                  <th>Pagamento</th>
+                  <th>Sync Bridge</th>
+                  <th class="num">Total</th>
+                  <th class="num">Recibo</th>
+                </tr>
+              </thead>
+              <tbody id="sales-history-body"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- TAB 4: BRIDGE OFFLINE/ONLINE -->
+      <section id="tab-bridge" class="tab-panel">
+        <div class="bridge-grid">
+          <article class="card">
+            <h3 class="card-title">Status do Módulo Bridge (Operação Offline/Online)</h3>
+            <p class="bridge-explain">
+              Inspirado em operações reais de varejo: mesmo quando a internet da loja cai, o PDV continua emitindo vendas normalmente,
+              salvando cada cupom na <strong>fila local de contingência</strong>. Quando a conexão retorna, o Bridge sincroniza tudo com a retaguarda ERP.
+            </p>
+            <div class="bridge-actions">
+              <button id="btn-bridge-toggle" class="btn btn-outline-amber">Alternar Modo Offline / Online</button>
+              <button id="btn-bridge-sync" class="btn btn-primary">Sincronizar Fila Pendente Agora</button>
+            </div>
+            <div class="bridge-stats">
+              <div class="mini-stat">
+                <span>Estado Atual</span>
+                <strong id="bridge-status-text">ONLINE</strong>
+              </div>
+              <div class="mini-stat">
+                <span>Vendas na Fila Local</span>
+                <strong id="bridge-queue-count">0</strong>
+              </div>
+              <div class="mini-stat">
+                <span>Última Sincronização</span>
+                <strong id="bridge-last-sync">—</strong>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3 class="card-title">Log de Sincronização Bridge</h3>
+            <div id="bridge-logs" class="bridge-logs"></div>
+          </article>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Product Modal -->
+  <div id="modal-product" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="modal-product-title">Novo Produto</h3>
+        <button class="btn-close" data-close="modal-product">&times;</button>
+      </div>
+      <form id="form-product" class="modal-form">
+        <input type="hidden" id="prod-id" />
+        <div class="form-row">
+          <div class="form-group">
+            <label for="prod-sku">Código SKU *</label>
+            <input type="text" id="prod-sku" class="input" placeholder="789010" required />
+          </div>
+          <div class="form-group">
+            <label for="prod-category">Categoria *</label>
+            <select id="prod-category" class="input" required>
+              <option value="Bebidas">Bebidas</option>
+              <option value="Mercearia">Mercearia</option>
+              <option value="Padaria">Padaria</option>
+              <option value="Hortifruti">Hortifruti</option>
+              <option value="Higiene">Higiene</option>
+              <option value="Informática">Informática</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="prod-name">Nome do Produto *</label>
+          <input type="text" id="prod-name" class="input" placeholder="Ex: Café Especial 500g" required />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="prod-cost">Preço de Custo (R$) *</label>
+            <input type="number" id="prod-cost" class="input" step="0.01" min="0.01" required />
+          </div>
+          <div class="form-group">
+            <label for="prod-price">Preço de Venda (R$) *</label>
+            <input type="number" id="prod-price" class="input" step="0.01" min="0.01" required />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="prod-stock">Estoque Atual *</label>
+            <input type="number" id="prod-stock" class="input" step="1" min="0" required />
+          </div>
+          <div class="form-group">
+            <label for="prod-min">Estoque Mínimo *</label>
+            <input type="number" id="prod-min" class="input" step="1" min="1" required />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close="modal-product">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar Produto</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Receipt Modal -->
+  <div id="modal-receipt" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog modal-sm">
+      <div class="modal-header">
+        <h3>Cupom Não-Fiscal</h3>
+        <button class="btn-close" data-close="modal-receipt">&times;</button>
+      </div>
+      <pre id="receipt-content" class="receipt-paper"></pre>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close="modal-receipt">Fechar</button>
+        <button type="button" id="btn-print-receipt" class="btn btn-primary">Imprimir Cupom</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script defer src="js/store.js"></script>
+  <script defer src="js/pdv.js"></script>
+  <script defer src="js/gestor.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
